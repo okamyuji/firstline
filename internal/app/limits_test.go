@@ -49,6 +49,25 @@ func TestLookupLockSurvivesARestart(t *testing.T) {
 	}
 }
 
+// The lock set at 14 minutes lasts until 29, when its first failures are older than one window.
+func TestRestoreLimitsReadsBackFarEnoughToRebuildALock(t *testing.T) {
+	o := newOrgEnv(t)
+	for _, min := range []time.Duration{0, 11, 12, 13, 14} {
+		at := now.Add(min * time.Minute)
+		a, _ := o.sv.Lookups.Begin("p1", "10.0.0.1", at)
+		a.Fail(at)
+	}
+	o.flush()
+	o.clock = now.Add(28 * time.Minute)
+	again := o.svc()
+	if err := again.RestoreLimits(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := again.Lookups.Begin("p1", "10.0.0.2", o.clock); ok {
+		t.Error("a restart lifted the lookup lock")
+	}
+}
+
 func TestSweepLimitsDropsOldFailuresFromMemoryAndDB(t *testing.T) {
 	o := newOrgEnv(t)
 	for _, at := range []time.Time{now, now.Add(time.Millisecond)} {
