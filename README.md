@@ -139,7 +139,7 @@ EC2とElastic IPには`prevent_destroy`を付けています。SQLiteのDBはEC2
 | `serve` | HTTPS、運用者向けの待ち受け、主催者追加のソケットを開いて販売を受け付けます |
 | `create-organizer` | 主催者を作ります。`serve`が動いていればソケット経由で頼み、止まっていればロックを取って直接書きます |
 | `reconcile` | 決済の完了を突き合わせ、記録のない決済を払い戻します |
-| `migrate-data` | SQLiteから空のPostgreSQLかMySQLへ全表を移し、行数と金額の合計を比べます |
+| `migrate-data` | SQLiteから空のPostgreSQLかMySQLへ短い間だけの記録（`auth_failures`）を除く全表を移し、行数と金額の合計を比べます |
 
 ## 試験
 

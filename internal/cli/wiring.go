@@ -92,8 +92,10 @@ func (wr *wiring) snapshot() port.HealthSnapshot {
 func (wr *wiring) lifecycle() *lifecycle {
 	l := &lifecycle{
 		now: time.Now, after: time.After, check: reportTo(wr.rep),
-		open:      wr.open,
-		rebuild:   func(ctx context.Context) error { return wr.svc.RebuildInventory(ctx) },
+		open: wr.open,
+		rebuild: func(ctx context.Context) error {
+			return errors.Join(wr.svc.RebuildInventory(ctx), wr.svc.RestoreLimits(ctx))
+		},
 		reconcile: func(ctx context.Context, since time.Time) error { return countless(wr.svc.Reconcile(ctx, since)) },
 		expire:    func(ctx context.Context) error { return countless(wr.svc.ExpireDue(ctx)) },
 		refunds:   func(ctx context.Context) error { return countless(wr.svc.RetryRefunds(ctx)) },
@@ -102,11 +104,7 @@ func (wr *wiring) lifecycle() *lifecycle {
 		},
 		purge:     func(ctx context.Context) { wr.svc.PurgeSessions(ctx) },
 		purgeLogs: func(ctx context.Context) { wr.svc.PurgeAccessLogs(ctx) },
-		sweep: func(context.Context) {
-			now := time.Now()
-			wr.svc.Throttle.Sweep(now)
-			wr.svc.Lookups.Sweep(now)
-		},
+		sweep:     func(ctx context.Context) { wr.svc.SweepLimits(ctx) },
 		sample: func(context.Context) {
 			s := wr.w.Stats()
 			wr.rec.SampleQueue(time.Now(), s.QueueLen, s.QueueCap)

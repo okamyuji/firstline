@@ -12,6 +12,10 @@ const (
 	throttleWindow   = 15 * time.Minute
 	subjectFailLimit = 5
 	ipFailLimit      = 20
+
+	// ThrottleKeep is how long a failure can matter: it may count toward a lock
+	// set one window later, and that lock lasts one more window.
+	ThrottleKeep = 2 * throttleWindow
 )
 
 type failures struct {
@@ -25,6 +29,9 @@ type failures struct {
 // Reaching a limit within the window locks that key for the window, counted
 // from the failure that reached it.
 type Throttle struct {
+	// Record, when set, is told of every new failure so it can be restored after a restart.
+	Record func(subject, ip string, at time.Time)
+
 	mu          sync.Mutex
 	subject, ip map[string]*failures
 }
@@ -84,13 +91,28 @@ func (a Attempt) Succeed() {
 // Fail ends the attempt as failed for the subject and the IP.
 func (a Attempt) Fail(now time.Time) {
 	a.t.mu.Lock()
-	defer a.t.mu.Unlock()
-	fail(a.t.subject[a.subject], subjectFailLimit, now)
-	fail(a.t.ip[a.ip], ipFailLimit, now)
+	a.t.subject[a.subject].inFlight--
+	a.t.ip[a.ip].inFlight--
+	a.t.count(a.subject, a.ip, now)
+	a.t.mu.Unlock()
+	if a.t.Record != nil {
+		a.t.Record(a.subject, a.ip, now)
+	}
+}
+
+// Restore counts a failure recorded before a restart. Failures must come oldest first.
+func (t *Throttle) Restore(subject, ip string, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.count(subject, ip, at)
+}
+
+func (t *Throttle) count(subject, ip string, at time.Time) {
+	fail(entry(t.subject, subject), subjectFailLimit, at)
+	fail(entry(t.ip, ip), ipFailLimit, at)
 }
 
 func fail(f *failures, limit int, now time.Time) {
-	f.inFlight--
 	f.fails = append(recent(f.fails, now), now)
 	if len(f.fails) >= limit {
 		f.lockedUntil = now.Add(throttleWindow)
@@ -113,4 +135,11 @@ func (t *Throttle) Sweep(now time.Time) {
 			return len(f.fails) == 0 && f.inFlight == 0
 		})
 	}
+}
+
+// Len is the number of subjects and IPs held in memory.
+func (t *Throttle) Len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.subject) + len(t.ip)
 }

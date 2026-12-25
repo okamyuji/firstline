@@ -83,3 +83,10 @@ CREATE TABLE IF NOT EXISTS access_logs (
     duration_ms BIGINT NOT NULL,
     at BIGINT NOT NULL
 ) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS auth_failures (
+    scope VARCHAR(16) NOT NULL,
+    subject TEXT NOT NULL,
+    ip VARCHAR(64) NOT NULL,
+    failed_at BIGINT NOT NULL
+) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_bin;

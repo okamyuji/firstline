@@ -177,6 +177,10 @@ var wantSchema = map[string]struct{ cols, indexes []string }{
 		[]string{"method TEXT notnull", "path TEXT notnull", "status INTEGER notnull", "duration_ms BIGINT notnull", "at BIGINT notnull"},
 		nil,
 	},
+	"auth_failures": {
+		[]string{"scope TEXT notnull", "subject TEXT notnull", "ip TEXT notnull", "failed_at BIGINT notnull"},
+		nil,
+	},
 }
 
 func strs(t *testing.T, s *store.Store, query string) []string {

@@ -13,7 +13,7 @@ import (
 	"github.com/uptrace/bun/dialect"
 )
 
-// Tables lists every table in the order Run copies them.
+// Tables lists every table but auth_failures, in the order Run copies them.
 var Tables = []string{
 	"organizers", "sessions", "events", "event_sales", "purchases",
 	"orphan_refunds", "mail_outbox", "billing_logs", "access_logs",

@@ -56,6 +56,7 @@ func New(d Deps) *Service {
 		Clock: d.Clock, NewID: d.NewID, Throttle: auth.NewThrottle(), Lookups: auth.NewThrottle(), Limiter: auth.NewLimiter(),
 		hashPassword: auth.HashPassword, verifyPassword: auth.VerifyPassword, mailFailures: map[int64]int{},
 	}
+	s.Throttle.Record, s.Lookups.Record = s.recordFailures(scopeLogin), s.recordFailures(scopeLookup)
 	// Built on first use with the hash function in effect then, so a login for
 	// an unknown email pays the same Argon2id cost as one for a real organizer.
 	s.dummyHash = sync.OnceValues(func() (string, error) { return s.hashPassword(randomString(16)) })

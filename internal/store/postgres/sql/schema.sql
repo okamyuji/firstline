@@ -84,3 +84,10 @@ CREATE TABLE IF NOT EXISTS access_logs (
     duration_ms BIGINT NOT NULL,
     at BIGINT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS auth_failures (
+    scope TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    failed_at BIGINT NOT NULL
+);
