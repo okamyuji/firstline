@@ -15,6 +15,7 @@ description: firstlineのバイナリをビルドしてHTTPSで起動し、E2E�
 2. 使い捨てのデータでサーバーを起動する。普段使う`tmp/`のDBには触らない。
 
    ```sh
+   unset $(env | sed -n 's/^\(FIRSTLINE_[A-Z_]*\)=.*/\1/p')
    d=$(mktemp -d /tmp/fl.XXXXXX); mkdir "$d/run"; go build -o "$d/firstline" ./cmd/firstline
    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout "$d/key.pem" -out "$d/cert.pem" 2>/dev/null
    export FIRSTLINE_DB_PATH=$d/f.db FIRSTLINE_LOCK_PATH=$d/f.lock FIRSTLINE_ADMIN_SOCK=$d/run/a.sock FIRSTLINE_TLS_CERT=$d/cert.pem FIRSTLINE_TLS_KEY=$d/key.pem
