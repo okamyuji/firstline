@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/okamyuji/firstline/internal/auth"
 	_ "modernc.org/sqlite"
 )
 
@@ -71,17 +72,30 @@ func (f *fixture) newClient(t *testing.T) *client {
 	return newClient(t, f.cert, f.env["FIRSTLINE_ADDR"])
 }
 
+// mailedToken is the token of the link mailed for the purchase; the fake mailer
+// does not show the mail.
+func (f *fixture) mailedToken(statusPath string) string {
+	id := strings.TrimPrefix(statusPath, "/purchases/")
+	return auth.Tokens{Key: []byte(f.env["FIRSTLINE_TOKEN_KEY"])}.Issue(id, time.Now().Add(time.Hour))
+}
+
 func TestPurchaseLookupAndRestart(t *testing.T) {
 	f := setup(t, "1s")
 
 	buyer := f.newClient(t)
-	statusPath, token := buyer.hold(t, f.eventID)
+	statusPath := buyer.hold(t, f.eventID)
+	token := f.mailedToken(statusPath)
 	body := buyer.waitForState(t, statusPath, "Purchased")
 	assertTickets(t, body, "1-2")
 	// Another device has no cookie: the status URL alone leads to the lookup page.
 	phone := f.newClient(t)
 	if u, body := phone.do(t, http.MethodGet, statusPath, nil); u.Path != "/lookup" {
 		t.Fatalf("the status page without a cookie ended on %s\n%s", u, body)
+	}
+	thief := f.newClient(t)
+	thief.useAsCookie(t, statusPath, token)
+	if u, body := thief.do(t, http.MethodGet, statusPath, nil); u.Path != "/lookup" {
+		t.Fatalf("the mailed token used as the cookie ended on %s\n%s", u, body)
 	}
 	if _, body := phone.do(t, http.MethodGet, "/lookup?token="+url.QueryEscape(token), nil); !strings.Contains(body, `value="`+token+`"`) {
 		t.Errorf("the mailed link does not fill in the token:\n%s", body)
@@ -151,7 +165,8 @@ func TestLateCompletionIsRefunded(t *testing.T) {
 	db := openDB(t, f.env["FIRSTLINE_DB_PATH"])
 
 	buyer := f.newClient(t)
-	statusPath, token := buyer.hold(t, f.eventID)
+	statusPath := buyer.hold(t, f.eventID)
+	token := f.mailedToken(statusPath)
 	purchaseID := strings.TrimPrefix(statusPath, "/purchases/")
 	// The test moves the deadline instead of the clock: the hold TTL is a fixed
 	// 10 minutes and the binary reads time.Now. Two minutes back passes the
@@ -466,8 +481,8 @@ func (c *client) createEvent(t *testing.T) string {
 	return id
 }
 
-// hold buys two tickets and returns the status page path and the lookup token its cookie holds.
-func (c *client) hold(t *testing.T, eventID string) (string, string) {
+// hold buys two tickets and returns the status page path.
+func (c *client) hold(t *testing.T, eventID string) string {
 	t.Helper()
 	u, body := c.do(t, http.MethodPost, "/events/"+url.PathEscape(eventID)+"/purchases",
 		url.Values{"email": {buyerEmail}, "quantity": {"2"}})
@@ -475,7 +490,17 @@ func (c *client) hold(t *testing.T, eventID string) (string, string) {
 	if !strings.HasPrefix(u.Path, "/purchases/") || u.RawQuery != "" || len(cookies) != 1 {
 		t.Fatalf("purchase ended on %s with cookies %v\n%s", u, cookies, body)
 	}
-	return u.Path, cookies[0].Value
+	return u.Path
+}
+
+// useAsCookie sends value as the purchase cookie of the status page at path.
+func (c *client) useAsCookie(t *testing.T, path, value string) {
+	t.Helper()
+	u, err := url.Parse(c.base + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Jar.SetCookies(u, []*http.Cookie{{Name: "__Secure-firstline_purchase", Value: value, Path: path, Secure: true}})
 }
 
 func (c *client) waitForState(t *testing.T, path, state string) string {

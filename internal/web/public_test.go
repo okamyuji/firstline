@@ -201,6 +201,9 @@ func (e *env) status(id, tok string, header ...string) *httptest.ResponseRecorde
 	return e.get("/purchases/"+id, append(header, "Cookie", purchaseCookieName+"="+tok)...)
 }
 
+// link is the token of the link mailed for purchase id.
+func (e *env) link(id string) string { return e.tok.Issue(id, endsAt.Add(app.TokenLifetime)) }
+
 func (e *env) lookup(email, tok, remote string) *httptest.ResponseRecorder {
 	return e.do(req{method: "POST", target: "/lookup", remote: remote, form: url.Values{"email": {email}, "token": {tok}}})
 }
@@ -455,7 +458,7 @@ func TestPurchaseRedirectsToStatusWithAVerifiableToken(t *testing.T) {
 		t.Errorf("Location = %s, want no query", loc)
 	}
 	tok := purchaseCookie(t, rec).Value
-	if got, err := e.tok.Verify(tok, now); err != nil || got != id {
+	if got, err := e.tok.Cookie().Verify(tok, now); err != nil || got != id {
 		t.Fatalf("Verify = %q, %v; want %q", got, err, id)
 	}
 	checkPurchase(t, e, id, tok)
@@ -463,10 +466,10 @@ func TestPurchaseRedirectsToStatusWithAVerifiableToken(t *testing.T) {
 
 func checkPurchase(t *testing.T, e *env, id, tok string) {
 	exp := endsAt.Add(app.TokenLifetime)
-	if _, err := e.tok.Verify(tok, exp); err != nil {
+	if _, err := e.tok.Cookie().Verify(tok, exp); err != nil {
 		t.Errorf("token rejected at its expiry: %v", err)
 	}
-	if _, err := e.tok.Verify(tok, exp.Add(time.Millisecond)); !errors.Is(err, auth.ErrExpiredToken) {
+	if _, err := e.tok.Cookie().Verify(tok, exp.Add(time.Millisecond)); !errors.Is(err, auth.ErrExpiredToken) {
 		t.Errorf("token after expiry: %v", err)
 	}
 	var email, lang string
@@ -601,13 +604,14 @@ func TestPurchaseStatusSendsAWrongTokenToLookup(t *testing.T) {
 	id, tok := e.held("a@example.com")
 	other, otherTok := e.held("b@example.com")
 	cases := map[string]*httptest.ResponseRecorder{
-		"no cookie":             e.get("/purchases/" + id),
-		"token in the query":    e.get("/purchases/" + id + "?token=" + url.QueryEscape(tok)),
-		"tampered token":        e.status(id, tok+"x"),
-		"token for another id":  e.status(id, otherTok),
-		"path for another id":   e.status(other, tok),
-		"purchase that is gone": e.status("ghost", e.tok.Issue("ghost", endsAt)),
-		"token of another key":  e.status(id, auth.Tokens{Key: []byte("another-key-another-key-another!")}.Issue(id, endsAt)),
+		"no cookie":                e.get("/purchases/" + id),
+		"token in the query":       e.get("/purchases/" + id + "?token=" + url.QueryEscape(tok)),
+		"tampered token":           e.status(id, tok+"x"),
+		"token of the mailed link": e.status(id, e.link(id)),
+		"token for another id":     e.status(id, otherTok),
+		"path for another id":      e.status(other, tok),
+		"purchase that is gone":    e.status("ghost", e.tok.Cookie().Issue("ghost", endsAt)),
+		"token of another key":     e.status(id, auth.Tokens{Key: []byte("another-key-another-key-another!")}.Cookie().Issue(id, endsAt)),
 	}
 	wantLookup := func(name string, rec *httptest.ResponseRecorder) {
 		t.Helper()
@@ -641,7 +645,9 @@ func TestPurchaseCookieReachesOnlyItsOwnStatusPage(t *testing.T) {
 	e := newEnv(t, 10)
 	bought := e.buy("a@example.com", "2", nil)
 	c := purchaseCookie(t, bought)
-	found := purchaseCookie(t, e.lookup("a@example.com", c.Value, ""))
+	id := strings.TrimPrefix(c.Path, "/purchases/")
+	found := purchaseCookie(t, e.lookup("a@example.com", e.link(id), ""))
+	wantCode(t, e.status(id, found.Value), 200)
 	for name, c := range map[string]*http.Cookie{"purchase": c, "lookup": found} {
 		if c.Path != bought.Header().Get("Location") || !strings.HasPrefix(c.Path, "/purchases/") {
 			t.Errorf("%s: Path = %q, want %q", name, c.Path, bought.Header().Get("Location"))
@@ -657,7 +663,8 @@ func TestPurchaseCookieReachesOnlyItsOwnStatusPage(t *testing.T) {
 
 func TestLookupLinkFillsInTheToken(t *testing.T) {
 	e := newEnv(t, 10)
-	_, tok := e.held("a@example.com")
+	id, _ := e.held("a@example.com")
+	tok := e.link(id)
 	field := `autocomplete="off" value="` + tok + `"`
 	rec := e.get("/lookup?token=" + url.QueryEscape(tok))
 	wantCode(t, rec, 200)
@@ -675,8 +682,9 @@ func TestLookupLinkFillsInTheToken(t *testing.T) {
 
 func TestLookupFailuresLockThePurchase(t *testing.T) {
 	e := newEnv(t, 10)
-	id, tok := e.held("a@example.com")
-	_, otherTok := e.held("b@example.com")
+	id, cookie := e.held("a@example.com")
+	other, _ := e.held("b@example.com")
+	tok, otherTok := e.link(id), e.link(other)
 	for i := range 5 {
 		// A new address each time: the purchase limit must not depend on the IP.
 		wantCode(t, e.lookup("x@example.com", tok, fmt.Sprintf("192.0.2.%d:1", i+1)), 200)
@@ -685,7 +693,7 @@ func TestLookupFailuresLockThePurchase(t *testing.T) {
 	wantCode(t, locked, http.StatusTooManyRequests)
 	wantBody(t, locked, tr.T("ja", i18n.ErrTooManyLookups))
 	noStore(t, locked)
-	wantCode(t, e.status(id, tok), 200)
+	wantCode(t, e.status(id, cookie), 200)
 	wantCode(t, e.lookup("b@example.com", otherTok, "192.0.2.99:1"), 303)
 	e.at = e.at.Add(15 * time.Minute)
 	wantCode(t, e.lookup("a@example.com", tok, "192.0.2.99:1"), 303)
@@ -693,7 +701,8 @@ func TestLookupFailuresLockThePurchase(t *testing.T) {
 
 func TestInvalidLookupTokensCountOnlyAgainstTheIP(t *testing.T) {
 	e := newEnv(t, 10)
-	_, tok := e.held("a@example.com")
+	id, _ := e.held("a@example.com")
+	tok := e.link(id)
 	for i := range 20 {
 		wantCode(t, e.lookup("a@example.com", fmt.Sprintf("bad%d", i), "192.0.2.1:1"), 200)
 	}
@@ -704,8 +713,9 @@ func TestInvalidLookupTokensCountOnlyAgainstTheIP(t *testing.T) {
 
 func TestLookup(t *testing.T) {
 	e := newEnv(t, 10)
-	id, tok := e.held("a@example.com")
-	_, otherTok := e.held("b@example.com")
+	id, cookie := e.held("a@example.com")
+	other, _ := e.held("b@example.com")
+	tok, otherTok := e.link(id), e.link(other)
 
 	form := e.get("/lookup")
 	wantCode(t, form, 200)
@@ -735,6 +745,7 @@ func TestLookup(t *testing.T) {
 		mismatch("a@example.com", otherTok),
 		mismatch("a@example.com", e.tok.Issue("ghost", endsAt)),
 		mismatch("a@example.com", ""),
+		mismatch("a@example.com", cookie),
 	} {
 		if body != wrongEmail {
 			t.Errorf("mismatch pages differ:\n%s", body)

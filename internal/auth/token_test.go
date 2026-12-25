@@ -146,3 +146,20 @@ func withSigTrailingBit(tok string) string {
 	last := strings.IndexByte(alphabet, tok[len(tok)-1])
 	return tok[:len(tok)-1] + string(alphabet[last^1])
 }
+
+func TestCookieTokensAndLinkTokensDoNotReplaceEachOther(t *testing.T) {
+	link := Tokens{Key: testKey}
+	exp := time.UnixMilli(1_800_000_000_000)
+	if id, err := link.Cookie().Verify(link.Cookie().Issue("p1", exp), exp); err != nil || id != "p1" {
+		t.Errorf("cookie token = %q, %v; want p1", id, err)
+	}
+	if _, err := link.Cookie().Verify(link.Issue("p1", exp), exp); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("link token as a cookie: %v", err)
+	}
+	if _, err := link.Verify(link.Cookie().Issue("p1", exp), exp); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("cookie token as a link: %v", err)
+	}
+	if _, err := (Tokens{}).Cookie().Verify(Tokens{}.Cookie().Issue("p1", exp), exp); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("empty key: %v", err)
+	}
+}

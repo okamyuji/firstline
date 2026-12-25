@@ -7,7 +7,7 @@
 | 順 | 変更 | 確かめるテスト |
 |---|---|---|
 | 1 | `internal/web/public.go`の購入の応答で`__Secure-firstline_purchase`を渡し、クエリのないURLへ移す | Cookieの属性と期限、`Location`にトークンがないこと |
-| 2 | 購入状況はCookieだけを読む。無効なら`/lookup`へ移し、htmxの要求には`HX-Redirect`で知らせる | クエリのトークンを無視すること、別の購入のCookieを拒むこと、期限の前後 |
+| 2 | 購入状況はCookieだけを読む。無効なら`/lookup`へ移し、htmxの要求には`HX-Redirect`で知らせる | クエリのトークンを無視すること、別の購入のCookieと照会のリンクのトークンを拒むこと、期限の前後 |
 | 3 | `GET /lookup?token=`でトークンを埋める。照会に成功したらCookieを渡す | 失敗した後も入力欄にトークンが残ること、不正なUTF-8を埋めないこと |
 | 4 | 照会の失敗を`auth.Throttle`で数える。無効なトークンはIPアドレスだけで数える | 5回と20回の境目、15分後の解除、Cookieを持つ画面が止まらないこと |
 | 5 | `internal/app/mailer.go`のリンクを`/lookup?token=`に変える | メールの本文のURL |

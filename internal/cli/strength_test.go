@@ -101,7 +101,7 @@ func TestServeWiresTheTokenKeyAndSyncMetrics(t *testing.T) {
 	if got := status(cookies[0].Value); got != http.StatusOK {
 		t.Fatalf("status with the issued token = %d", got)
 	}
-	forged := auth.Tokens{}.Issue(purchase, time.Now().Add(time.Hour))
+	forged := auth.Tokens{}.Cookie().Issue(purchase, time.Now().Add(time.Hour))
 	if got := status(forged); got != http.StatusSeeOther {
 		t.Errorf("status with a token signed by an empty key = %d; want 303 to the lookup page", got)
 	}

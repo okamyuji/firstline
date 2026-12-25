@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/okamyuji/firstline/internal/app"
+	"github.com/okamyuji/firstline/internal/auth"
 	"github.com/okamyuji/firstline/internal/domain"
 	"github.com/okamyuji/firstline/internal/i18n"
 )
@@ -111,11 +112,12 @@ func (v view) purchase(p purchaseRow) purchaseView {
 
 func statusURL(id string) string { return "/purchases/" + url.PathEscape(id) }
 
-// showStatus hands the token to the browser as a cookie that only this
-// purchase's page receives, so the URL alone never opens the purchase.
-func showStatus(w http.ResponseWriter, r *http.Request, id, token string, endsAt int64) {
+// showStatus lets the browser open the purchase with a cookie that only this
+// purchase's page receives, so the URL alone never opens it.
+func (s *server) showStatus(w http.ResponseWriter, r *http.Request, id string, endsAt int64) {
+	exp := app.TokenExpiry(endsAt)
 	http.SetCookie(w, &http.Cookie{
-		Name: purchaseCookie, Value: token, Path: statusURL(id), Expires: app.TokenExpiry(endsAt),
+		Name: purchaseCookie, Value: s.Tokens.Cookie().Issue(id, exp), Path: statusURL(id), Expires: exp,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, statusURL(id), http.StatusSeeOther)
@@ -172,7 +174,7 @@ func (s *server) showDetail(w http.ResponseWriter, r *http.Request, status int, 
 	s.render(w, r, status, "detail", "layout", v)
 }
 
-// The response carries a lookup token.
+// The response carries the cookie that opens the purchase.
 func (s *server) purchase(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !s.holds.allow(clientIP(r), s.Clock()) {
@@ -185,7 +187,7 @@ func (s *server) purchase(w http.ResponseWriter, r *http.Request) {
 		s.showDetail(w, r, code, msg)
 		return
 	}
-	showStatus(w, r, id, s.Tokens.Issue(id, app.TokenExpiry(endsAt)), endsAt)
+	s.showStatus(w, r, id, endsAt)
 }
 
 // hold returns the ID of the new purchase and when its event ends.
@@ -222,11 +224,11 @@ func validEmail(email string) bool {
 	return err == nil && a.Address == email
 }
 
-// byToken loads the purchase a valid token names. Every way the token can be
+// byToken loads the purchase a token signed by tokens names. Every way the token can be
 // wrong is ErrNotFound, so the caller cannot tell them apart.
-func (s *server) byToken(ctx context.Context, token string) (purchaseRow, error) {
+func (s *server) byToken(ctx context.Context, tokens auth.Tokens, token string) (purchaseRow, error) {
 	var p purchaseRow
-	id, err := s.Tokens.Verify(token, s.Clock())
+	id, err := tokens.Verify(token, s.Clock())
 	if err != nil {
 		return p, domain.ErrNotFound
 	}
@@ -240,7 +242,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(purchaseCookie); err == nil {
 		token = c.Value
 	}
-	p, err := s.byToken(r.Context(), token)
+	p, err := s.byToken(r.Context(), s.Tokens.Cookie(), token)
 	if errors.Is(err, domain.ErrNotFound) || err == nil && p.ID != r.PathValue("id") {
 		toLookup(w, r)
 		return
@@ -292,8 +294,8 @@ func (s *server) showLookup(w http.ResponseWriter, r *http.Request, status int, 
 	s.render(w, r, status, "lookup", "layout", v)
 }
 
-// lookup answers a wrong email and a wrong token with the same page, so the
-// form cannot be used to learn which one was right.
+// lookup answers a wrong email and a wrong token with the same page until the
+// limit of the purchase is reached, so the form does not tell which one was right.
 func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if err := parseForm(w, r); err != nil {
@@ -315,7 +317,7 @@ func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.fail(w, r, err)
 	default:
-		showStatus(w, r, p.ID, token, endsAt)
+		s.showStatus(w, r, p.ID, endsAt)
 	}
 }
 
@@ -328,7 +330,7 @@ func (s *server) match(r *http.Request, email, token string) (purchaseRow, int64
 	if !admitted {
 		return purchaseRow{}, 0, domain.ErrTooManyAttempts
 	}
-	p, err := s.byToken(r.Context(), token)
+	p, err := s.byToken(r.Context(), s.Tokens, token)
 	if err == nil && p.Email != strings.ToLower(email) {
 		err = domain.ErrNotFound
 	}
