@@ -255,11 +255,16 @@ func TestWiredJobsRunAgainstTheRealService(t *testing.T) {
 	if _, err := wr.st.Write.ExecContext(t.Context(), "INSERT INTO access_logs (method, path, status, duration_ms, at) VALUES ('GET', '/old', 200, 1, 1)"); err != nil {
 		t.Fatal(err)
 	}
+	failed, _ := wr.svc.Lookups.Begin("p1", "192.0.2.1", time.Now())
+	failed.Fail(time.Now().Add(-time.Hour))
 	for _, j := range l.jobs() {
 		j.run(t.Context())
 	}
 	if !wr.svc.LastReconcileAt().After(time.Now().Add(-time.Minute)) {
 		t.Errorf("last reconcile %v; want one from the reconcile job", wr.svc.LastReconcileAt())
+	}
+	if n := wr.svc.Lookups.Len(); n != 0 {
+		t.Errorf("kept %d lookup keys; want the sweep job to drop an hour-old failure", n)
 	}
 	l.stopPayment()
 	l.stopWriter()

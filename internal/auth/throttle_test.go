@@ -244,3 +244,12 @@ func TestThrottleRestoreDoesNotRecordAgain(t *testing.T) {
 	th.Record = func(string, string, time.Time) { t.Error("Restore recorded the failure a second time") }
 	th.Restore("a@example.com", "192.0.2.1", time.UnixMilli(1000))
 }
+
+func TestLenCountsSubjectsAndIPs(t *testing.T) {
+	th := NewThrottle()
+	th.Restore("a@example.com", "10.0.0.1", time.UnixMilli(0))
+	th.Restore("a@example.com", "10.0.0.2", time.UnixMilli(0))
+	if got := th.Len(); got != 3 {
+		t.Errorf("Len = %d; want 1 subject and 2 IPs", got)
+	}
+}
