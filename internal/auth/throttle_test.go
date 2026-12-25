@@ -253,3 +253,27 @@ func TestLenCountsSubjectsAndIPs(t *testing.T) {
 		t.Errorf("Len = %d; want 1 subject and 2 IPs", got)
 	}
 }
+
+// The DB keeps milliseconds, so a finer live clock could hold a lock that a restart loses.
+func TestThrottleCountsWithThePrecisionItRecords(t *testing.T) {
+	live, restored := NewThrottle(), NewThrottle()
+	live.Record = func(subject, ip string, at time.Time) {
+		restored.Restore(subject, ip, time.UnixMilli(at.UnixMilli()))
+	}
+	start := time.UnixMilli(1_800_000_000_000)
+	for _, d := range []time.Duration{
+		900 * time.Microsecond, 11 * time.Minute, 12 * time.Minute, 13 * time.Minute, 15*time.Minute + 100*time.Microsecond,
+	} {
+		a, ok := live.Begin("p1", "10.0.0.1", start.Add(d))
+		if !ok {
+			t.Fatalf("locked at %v", d)
+		}
+		a.Fail(start.Add(d))
+	}
+	at := start.Add(16 * time.Minute)
+	_, before := live.Begin("p1", "10.0.0.2", at)
+	_, after := restored.Begin("p1", "10.0.0.2", at)
+	if before != after {
+		t.Errorf("admitted before a restart = %v, after it = %v; want the same", before, after)
+	}
+}

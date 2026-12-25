@@ -90,6 +90,7 @@ func (a Attempt) Succeed() {
 
 // Fail ends the attempt as failed for the subject and the IP.
 func (a Attempt) Fail(now time.Time) {
+	now = now.Truncate(time.Millisecond) // the precision Record keeps, so a restart counts the same
 	a.t.mu.Lock()
 	a.t.subject[a.subject].inFlight--
 	a.t.ip[a.ip].inFlight--
