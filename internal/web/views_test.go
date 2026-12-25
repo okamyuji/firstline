@@ -46,7 +46,7 @@ func TestNavigationAndStatusFragmentMarkup(t *testing.T) {
 	wantBody(t, e.get("/"), `<nav><a href="/">`, `<a href="/lookup">`)
 	wantBody(t, e.get("/nope"), `<p><a href="/">`)
 	id, tok := e.held("a@b.com")
-	rec := e.get(statusPath(id, tok), "HX-Request", "true")
+	rec := e.status(id, tok, "HX-Request", "true")
 	wantBody(t, rec, `hx-swap="outerHTML"`, `hx-trigger="every 5s"`, "<dd>2</dd>")
 	// A real server sniffs a body without Content-Type; the recorder does not.
 	if ct := rec.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {

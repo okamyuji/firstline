@@ -77,17 +77,17 @@ func TestThrottleSweepDropsRecordsOlderThanFifteenMinutes(t *testing.T) {
 	failOnce(t, th, "old@example.com", "10.0.0.1", t0)
 	failOnce(t, th, "new@example.com", "10.0.0.2", t0.Add(time.Millisecond))
 	th.Sweep(t0.Add(15*time.Minute - time.Millisecond))
-	if len(th.email) != 2 || len(th.ip) != 2 {
-		t.Fatalf("swept records younger than 15 minutes: %d emails, %d IPs", len(th.email), len(th.ip))
+	if len(th.subject) != 2 || len(th.ip) != 2 {
+		t.Fatalf("swept records younger than 15 minutes: %d emails, %d IPs", len(th.subject), len(th.ip))
 	}
 	th.Sweep(t0.Add(15 * time.Minute))
-	if _, ok := th.email["old@example.com"]; ok || len(th.email) != 1 {
-		t.Errorf("email records after sweep = %v; want only new@example.com", th.email)
+	if _, ok := th.subject["old@example.com"]; ok || len(th.subject) != 1 {
+		t.Errorf("email records after sweep = %v; want only new@example.com", th.subject)
 	}
 	if _, ok := th.ip["10.0.0.1"]; ok || len(th.ip) != 1 {
 		t.Errorf("IP records after sweep = %v; want only 10.0.0.2", th.ip)
 	}
-	if n := len(th.email["new@example.com"].fails); n != 1 {
+	if n := len(th.subject["new@example.com"].fails); n != 1 {
 		t.Errorf("kept record has %d failures; want 1", n)
 	}
 }
@@ -155,13 +155,13 @@ func TestThrottleSweepKeepsKeysWithAttemptsInFlight(t *testing.T) {
 	th := NewThrottle()
 	a, _ := th.Begin("a@example.com", "10.0.0.1", t0)
 	th.Sweep(t0)
-	if len(th.email) != 1 || len(th.ip) != 1 {
-		t.Fatalf("swept a key with an attempt in flight: %d emails, %d IPs", len(th.email), len(th.ip))
+	if len(th.subject) != 1 || len(th.ip) != 1 {
+		t.Fatalf("swept a key with an attempt in flight: %d emails, %d IPs", len(th.subject), len(th.ip))
 	}
 	a.Succeed()
 	th.Sweep(t0)
-	if len(th.email) != 0 || len(th.ip) != 0 {
-		t.Errorf("kept idle keys: %d emails, %d IPs", len(th.email), len(th.ip))
+	if len(th.subject) != 0 || len(th.ip) != 0 {
+		t.Errorf("kept idle keys: %d emails, %d IPs", len(th.subject), len(th.ip))
 	}
 }
 
@@ -174,8 +174,8 @@ func TestThrottleSweepDropsLockedKeysAfterFifteenMinutes(t *testing.T) {
 		t.Fatal("not locked after 5 failures")
 	}
 	th.Sweep(t0.Add(15 * time.Minute))
-	if len(th.email) != 0 || len(th.ip) != 0 {
-		t.Errorf("locked keys kept after 15 minutes: %v, %v", th.email, th.ip)
+	if len(th.subject) != 0 || len(th.ip) != 0 {
+		t.Errorf("locked keys kept after 15 minutes: %v, %v", th.subject, th.ip)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestThrottleRefusedBeginAddsNoKey(t *testing.T) {
 	if allowed(th, "new@example.com", "10.0.0.1", t0) {
 		t.Fatal("locked IP admitted")
 	}
-	if _, ok := th.email["new@example.com"]; ok || len(th.email) != 20 {
-		t.Errorf("a refused Begin added an email key: %d keys", len(th.email))
+	if _, ok := th.subject["new@example.com"]; ok || len(th.subject) != 20 {
+		t.Errorf("a refused Begin added an email key: %d keys", len(th.subject))
 	}
 }

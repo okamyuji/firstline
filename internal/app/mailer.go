@@ -129,7 +129,7 @@ func (w mailText) compose(r outboxMail) (port.Mail, error) {
 	if lang == "en" {
 		title = r.TitleEN
 	}
-	url := w.baseURL + "/purchases/" + r.PurchaseID + "?token=" + w.tok.Issue(r.PurchaseID, TokenExpiry(r.EndsAt))
+	url := w.baseURL + "/lookup?token=" + w.tok.Issue(r.PurchaseID, TokenExpiry(r.EndsAt))
 	mail := port.Mail{To: r.Email, Lang: lang}
 	switch domain.MailKind(r.Kind) {
 	case domain.MailHold:

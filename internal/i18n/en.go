@@ -79,5 +79,6 @@ var enStrings = map[string]string{
 	ErrTooManyAttempts:    "Too many failed logins. Please try again in 15 minutes.",
 	ErrNoSession:          "Please log in again.",
 	ErrTooManyHolds:       "Too many purchase attempts. Please wait a minute and try again.",
+	ErrTooManyLookups:     "Too many failed lookups. Please try again in 15 minutes.",
 	ErrInternal:           "Something went wrong. Please try again later.",
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -181,10 +182,28 @@ func (e *env) held(email string) (string, string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return strings.TrimPrefix(loc.Path, "/purchases/"), loc.Query().Get("token")
+	return strings.TrimPrefix(loc.Path, "/purchases/"), purchaseCookie(e.t, rec).Value
 }
 
-func statusPath(id, tok string) string { return "/purchases/" + id + "?token=" + url.QueryEscape(tok) }
+const purchaseCookieName = "__Secure-firstline_purchase"
+
+func purchaseCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cs := rec.Result().Cookies()
+	if len(cs) != 1 || cs[0].Name != purchaseCookieName {
+		t.Fatalf("cookies = %v, want one %s", cs, purchaseCookieName)
+	}
+	return cs[0]
+}
+
+// status opens the status page of id as a browser holding tok would.
+func (e *env) status(id, tok string, header ...string) *httptest.ResponseRecorder {
+	return e.get("/purchases/"+id, append(header, "Cookie", purchaseCookieName+"="+tok)...)
+}
+
+func (e *env) lookup(email, tok, remote string) *httptest.ResponseRecorder {
+	return e.do(req{method: "POST", target: "/lookup", remote: remote, form: url.Values{"email": {email}, "token": {tok}}})
+}
 
 func wantCode(t *testing.T, rec *httptest.ResponseRecorder, code int) {
 	t.Helper()
@@ -251,7 +270,7 @@ func TestEveryResponseHasSecurityAndLanguageHeaders(t *testing.T) {
 		{"rate limited", req{method: "POST", target: "/events/e1/purchases"}, 429},
 		{"NUL in the path", req{method: "GET", target: "/events/%00"}, 400},
 		{"wrong method", req{method: "DELETE", target: "/lookup"}, 405},
-		{"status with a token", req{method: "GET", target: "/purchases/x?token=t"}, 404},
+		{"status without a cookie", req{method: "GET", target: "/purchases/x"}, 303},
 	}
 	for _, lang := range []string{"ja", "en"} {
 		for _, c := range cases {
@@ -282,7 +301,7 @@ func TestEveryResponseHasSecurityAndLanguageHeaders(t *testing.T) {
 				if got := h.Get("X-Content-Type-Options"); got != "nosniff" {
 					t.Errorf("X-Content-Type-Options = %q", got)
 				}
-				// Status and lookup URLs carry the token in the query.
+				// The lookup URL in a mail carries the token in the query.
 				if got := h.Get("Referrer-Policy"); got != "no-referrer" {
 					t.Errorf("Referrer-Policy = %q", got)
 				}
@@ -320,8 +339,8 @@ func TestPagesFollowTheNegotiatedLanguage(t *testing.T) {
 func TestEveryPageHasTheHtmxConfigMeta(t *testing.T) {
 	e := newEnv(t, 10)
 	id, tok := e.held("a@example.com")
-	for _, target := range []string{"/", "/events/e1", "/lookup", statusPath(id, tok), "/events/nope", "/nope"} {
-		rec := e.get(target)
+	for _, target := range []string{"/", "/events/e1", "/lookup", "/purchases/" + id, "/events/nope", "/nope"} {
+		rec := e.get(target, "Cookie", purchaseCookieName+"="+tok)
 		wantBody(t, rec, htmxConfig, `<script src="/static/htmx.min.js"></script>`, `<link rel="stylesheet" href="/static/app.css">`)
 		if m := rawKey.FindString(rec.Body.String()); m != "" {
 			t.Errorf("%s shows the raw key %q", target, m)
@@ -432,7 +451,10 @@ func TestPurchaseRedirectsToStatusWithAVerifiableToken(t *testing.T) {
 	if !ok || id == "" {
 		t.Fatalf("Location = %s", loc)
 	}
-	tok := loc.Query().Get("token")
+	if loc.RawQuery != "" {
+		t.Errorf("Location = %s, want no query", loc)
+	}
+	tok := purchaseCookie(t, rec).Value
 	if got, err := e.tok.Verify(tok, now); err != nil || got != id {
 		t.Fatalf("Verify = %q, %v; want %q", got, err, id)
 	}
@@ -535,17 +557,16 @@ func TestPurchaseStatusPageAndPartial(t *testing.T) {
 	e := newEnv(t, 10)
 	id, tok := e.held("a@example.com")
 	e.exec("UPDATE purchases SET checkout_url = 'https://pay.example/c/1' WHERE id = ?", id)
-	path := statusPath(id, tok)
 
-	full := e.get(path, "Accept-Language", "en")
+	full := e.status(id, tok, "Accept-Language", "en")
 	wantCode(t, full, 200)
 	wantBody(t, full, "<html", tr.T("en", i18n.StatusHeld), tr.T("en", i18n.StatusDeadlineNote),
 		`href="https://pay.example/c/1"`, // html/template writes "+" as "&#43;".
 		strings.ReplaceAll(app.JSTTime("en", now.Add(10*time.Minute).UnixMilli()), "+", "&#43;"),
-		`hx-trigger="every 5s"`, `hx-get="`+path+`"`)
+		`hx-trigger="every 5s"`, `hx-get="/purchases/`+id+`"`)
 	noStore(t, full)
 
-	part := e.get(path, "HX-Request", "true")
+	part := e.status(id, tok, "HX-Request", "true")
 	wantCode(t, part, 200)
 	wantBody(t, part, tr.T("ja", i18n.StatusHeld), `id="status"`, `hx-trigger="every 5s"`)
 	lackBody(t, part, "<html", "<head")
@@ -562,44 +583,123 @@ func TestPurchaseStatusPageAndPartial(t *testing.T) {
 	}
 	for _, s := range states {
 		e.exec("UPDATE purchases SET state = ?, ticket_number_from = 7 WHERE id = ?", s.state, id)
-		part := e.get(path, "HX-Request", "true")
+		part := e.status(id, tok, "HX-Request", "true")
 		wantCode(t, part, 286)
 		wantBody(t, part, tr.T("ja", s.key), "<dd>7-8</dd>", `id="status"`)
 		lackBody(t, part, "hx-trigger", "pay.example", tr.T("ja", i18n.StatusDeadlineNote))
 		noStore(t, part)
-		wantCode(t, e.get(path), 200)
+		wantCode(t, e.status(id, tok), 200)
 	}
 	e.exec("UPDATE purchases SET state = 'held', ticket_number_from = NULL WHERE id = ?", id)
-	lackBody(t, e.get(path), tr.T("ja", i18n.StatusSeatNumber))
+	lackBody(t, e.status(id, tok), tr.T("ja", i18n.StatusSeatNumber))
 	// htmx sends HX-Request: true; any other value is a full page request.
-	wantBody(t, e.get(path, "HX-Request", "false"), "<html")
+	wantBody(t, e.status(id, tok, "HX-Request", "false"), "<html")
 }
 
-func TestPurchaseStatusRejectsAWrongToken(t *testing.T) {
+func TestPurchaseStatusSendsAWrongTokenToLookup(t *testing.T) {
 	e := newEnv(t, 10)
 	id, tok := e.held("a@example.com")
 	other, otherTok := e.held("b@example.com")
-	ghost := e.tok.Issue("ghost", endsAt)
-	cases := map[string]string{
-		"no token":             "/purchases/" + id,
-		"tampered token":       statusPath(id, tok+"x"),
-		"token for another id": statusPath(id, otherTok),
-		"token for a ghost":    statusPath("ghost", ghost),
-		"path for another id":  statusPath(other, tok),
-		"token of another key": statusPath(id, auth.Tokens{Key: []byte("another-key-another-key-another!")}.Issue(id, endsAt)),
+	cases := map[string]*httptest.ResponseRecorder{
+		"no cookie":             e.get("/purchases/" + id),
+		"token in the query":    e.get("/purchases/" + id + "?token=" + url.QueryEscape(tok)),
+		"tampered token":        e.status(id, tok+"x"),
+		"token for another id":  e.status(id, otherTok),
+		"path for another id":   e.status(other, tok),
+		"purchase that is gone": e.status("ghost", e.tok.Issue("ghost", endsAt)),
+		"token of another key":  e.status(id, auth.Tokens{Key: []byte("another-key-another-key-another!")}.Issue(id, endsAt)),
 	}
-	for name, path := range cases {
-		rec := e.get(path)
-		if rec.Code != 404 {
-			t.Errorf("%s: status %d, want 404", name, rec.Code)
+	wantLookup := func(name string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if loc := rec.Header().Get("Location"); rec.Code != 303 || loc != "/lookup" {
+			t.Errorf("%s: %d to %q, want 303 to /lookup", name, rec.Code, loc)
 		}
-		wantBody(t, rec, tr.T("ja", i18n.ErrNotFound))
 		noStore(t, rec)
 	}
+	for name, rec := range cases {
+		wantLookup(name, rec)
+	}
 	e.at = endsAt.Add(app.TokenLifetime)
-	wantCode(t, e.get(statusPath(id, tok)), 200)
+	wantCode(t, e.status(id, tok), 200)
 	e.at = e.at.Add(time.Millisecond)
-	wantCode(t, e.get(statusPath(id, tok)), 404)
+	wantLookup("expired token", e.status(id, tok))
+}
+
+// A redirect answered to htmx would put the whole lookup page inside the status section.
+func TestStatusPollWithoutACookieMovesTheWholePage(t *testing.T) {
+	e := newEnv(t, 10)
+	id, _ := e.held("a@example.com")
+	rec := e.get("/purchases/"+id, "HX-Request", "true")
+	wantCode(t, rec, 200)
+	if got := rec.Header().Get("HX-Redirect"); got != "/lookup" || rec.Body.Len() != 0 {
+		t.Errorf("HX-Redirect = %q, body %q; want /lookup and no body", got, rec.Body)
+	}
+	noStore(t, rec)
+}
+
+func TestPurchaseCookieReachesOnlyItsOwnStatusPage(t *testing.T) {
+	e := newEnv(t, 10)
+	bought := e.buy("a@example.com", "2", nil)
+	c := purchaseCookie(t, bought)
+	found := purchaseCookie(t, e.lookup("a@example.com", c.Value, ""))
+	for name, c := range map[string]*http.Cookie{"purchase": c, "lookup": found} {
+		if c.Path != bought.Header().Get("Location") || !strings.HasPrefix(c.Path, "/purchases/") {
+			t.Errorf("%s: Path = %q, want %q", name, c.Path, bought.Header().Get("Location"))
+		}
+		if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Domain != "" {
+			t.Errorf("%s: cookie = %v, want Secure, HttpOnly, SameSite=Lax and no Domain", name, c)
+		}
+		if want := endsAt.Add(app.TokenLifetime).Truncate(time.Second); !c.Expires.Equal(want) {
+			t.Errorf("%s: Expires = %v, want %v", name, c.Expires, want)
+		}
+	}
+}
+
+func TestLookupLinkFillsInTheToken(t *testing.T) {
+	e := newEnv(t, 10)
+	_, tok := e.held("a@example.com")
+	field := `autocomplete="off" value="` + tok + `"`
+	rec := e.get("/lookup?token=" + url.QueryEscape(tok))
+	wantCode(t, rec, 200)
+	wantBody(t, rec, field)
+	noStore(t, rec)
+	// The buyer who mistypes the email must not have to open the mail again.
+	wantBody(t, e.lookup("typo@example.com", tok, ""), field)
+	wantBody(t, e.get("/lookup?token=%22%3E%3Cb%3E"), `value="&#34;&gt;&lt;b&gt;"`)
+	longest := strings.Repeat("a", 512)
+	wantBody(t, e.get("/lookup?token="+longest), `autocomplete="off" value="`+longest+`"`)
+	for _, bad := range []string{"%FF", "%00", strings.Repeat("a", 513)} {
+		wantBody(t, e.get("/lookup?token="+bad), `autocomplete="off" value=""`)
+	}
+}
+
+func TestLookupFailuresLockThePurchase(t *testing.T) {
+	e := newEnv(t, 10)
+	id, tok := e.held("a@example.com")
+	_, otherTok := e.held("b@example.com")
+	for i := range 5 {
+		// A new address each time: the purchase limit must not depend on the IP.
+		wantCode(t, e.lookup("x@example.com", tok, fmt.Sprintf("192.0.2.%d:1", i+1)), 200)
+	}
+	locked := e.lookup("a@example.com", tok, "192.0.2.99:1")
+	wantCode(t, locked, http.StatusTooManyRequests)
+	wantBody(t, locked, tr.T("ja", i18n.ErrTooManyLookups))
+	noStore(t, locked)
+	wantCode(t, e.status(id, tok), 200)
+	wantCode(t, e.lookup("b@example.com", otherTok, "192.0.2.99:1"), 303)
+	e.at = e.at.Add(15 * time.Minute)
+	wantCode(t, e.lookup("a@example.com", tok, "192.0.2.99:1"), 303)
+}
+
+func TestInvalidLookupTokensCountOnlyAgainstTheIP(t *testing.T) {
+	e := newEnv(t, 10)
+	_, tok := e.held("a@example.com")
+	for i := range 20 {
+		wantCode(t, e.lookup("a@example.com", fmt.Sprintf("bad%d", i), "192.0.2.1:1"), 200)
+	}
+	wantCode(t, e.lookup("a@example.com", tok, "192.0.2.1:1"), http.StatusTooManyRequests)
+	wantCode(t, e.lookup("a@example.com", "bad", "192.0.2.2:1"), 200)
+	wantCode(t, e.lookup("a@example.com", tok, "192.0.2.2:1"), 303)
 }
 
 func TestLookup(t *testing.T) {
@@ -614,7 +714,7 @@ func TestLookup(t *testing.T) {
 	ok := e.do(req{method: "POST", target: "/lookup", form: url.Values{"email": {" A@Example.COM "}, "token": {" " + tok + " "}}})
 	wantCode(t, ok, http.StatusSeeOther)
 	noStore(t, ok)
-	if got, want := ok.Header().Get("Location"), statusPath(id, tok); got != want {
+	if got, want := ok.Header().Get("Location"), "/purchases/"+id; got != want {
 		t.Errorf("Location = %q, want %q", got, want)
 	}
 
@@ -624,7 +724,7 @@ func TestLookup(t *testing.T) {
 		wantCode(t, rec, 200)
 		wantBody(t, rec, tr.T("ja", i18n.LookupMismatch), `action="/lookup"`)
 		noStore(t, rec)
-		return rec.Body.String()
+		return strings.Replace(rec.Body.String(), `value="`+token+`"`, `value=""`, 1)
 	}
 	wrongEmail := mismatch("c@example.com", tok)
 	wrongToken := mismatch("a@example.com", tok+"x")
@@ -719,7 +819,7 @@ func TestAccessLogRecordsThePathWithoutTheQuery(t *testing.T) {
 	tick := e.at
 	e.clock = func() time.Time { tick = tick.Add(3 * time.Millisecond); return tick }
 	first := e.at.Add(3 * time.Millisecond)
-	wantCode(t, e.get(statusPath(id, tok)), 200)
+	wantCode(t, e.status(id, tok), 200)
 	e.flush()
 	var method, path string
 	var status int
