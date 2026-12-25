@@ -746,6 +746,7 @@ func TestLookup(t *testing.T) {
 		mismatch("a@example.com", e.tok.Issue("ghost", endsAt)),
 		mismatch("a@example.com", ""),
 		mismatch("a@example.com", cookie),
+		mismatch("", tok),
 	} {
 		if body != wrongEmail {
 			t.Errorf("mismatch pages differ:\n%s", body)
@@ -823,20 +824,20 @@ func TestHoldRateLimitEdgeCases(t *testing.T) {
 
 func TestAccessLogRecordsThePathWithoutTheQuery(t *testing.T) {
 	e := newEnv(t, 10)
-	id, tok := e.held("a@example.com")
+	id, _ := e.held("a@example.com")
 	e.flush()
 	e.exec("DELETE FROM access_logs")
 	// Each clock read moves 3ms, so the duration is the gap between the first and last reads.
 	tick := e.at
 	e.clock = func() time.Time { tick = tick.Add(3 * time.Millisecond); return tick }
 	first := e.at.Add(3 * time.Millisecond)
-	wantCode(t, e.status(id, tok), 200)
+	wantCode(t, e.get("/lookup?token="+e.link(id)), 200)
 	e.flush()
 	var method, path string
 	var status int
 	var dur, at int64
 	e.row("SELECT method, path, status, duration_ms, at FROM access_logs", &method, &path, &status, &dur, &at)
-	if method != "GET" || path != "/purchases/"+id || status != 200 {
+	if method != "GET" || path != "/lookup" || status != 200 {
 		t.Errorf("row = %s %s %d", method, path, status)
 	}
 	if want := tick.Sub(first).Milliseconds(); dur != want || dur <= 0 {

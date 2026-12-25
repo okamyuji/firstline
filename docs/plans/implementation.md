@@ -506,14 +506,14 @@ func (t *Throttle) Sweep(now time.Time)            // 1分ごとに15分より�
   - 全応答に仕様のCSPの見出しが付き、`Vary`に`Accept-Language`と`HX-Request`が入ること
   - 別のオリジンの`Origin`を付けた`POST /events/{id}/purchases`が403になること
   - `Accept-Language: en`で英語の題名、見出しなしで日本語の題名を描くこと
-  - 購入の`POST`が購入状況の画面へ303で進み、URLの`token`が`Tokens.Verify`を通ること
+  - 購入の`POST`がクエリのない購入状況の画面へ303で進み、Cookieの値が`Tokens.Cookie().Verify`を通ること
   - 売り切れと入力の誤りで詳細の画面にエラー文を出すこと
   - 購入状況の部分の応答は`held`の間200、`held`でなくなったら286を返し、`Cache-Control: no-store`が付くこと
   - 照会でメールアドレスかトークンが違うとき、どちらの場合も同じ文を返すこと
   - 同じIPアドレスから1分に11回目の保留の作成が429になり、上限0なら制限しないこと
   - 各画面の`<head>`に仕様のhtmxの設定の`meta`があること
   - 応答に判定した言語の`Content-Language`が付くこと
-  - `GET /purchases/{id}?token=...`の後に`access_logs`へ非同期項目が送られ、`path`にクエリ文字列が入らないこと
+  - `GET /lookup?token=...`の後に`access_logs`へ非同期項目が送られ、`path`にクエリ文字列が入らないこと
 - [ ] 失敗を確かめ、実装する。テンプレートと静的ファイルは`embed.FS`で読む
 - [ ] 試験が通ることを確かめ、コミットする（`feat(web): add buyer pages`）
 
