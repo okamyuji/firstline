@@ -309,16 +309,19 @@ func (s *server) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, endsAt, err := s.match(r, email, token)
-	switch {
-	case errors.Is(err, domain.ErrTooManyAttempts):
+	if errors.Is(err, domain.ErrTooManyAttempts) {
 		s.showLookup(w, r, http.StatusTooManyRequests, i18n.ErrTooManyLookups, token)
-	case errors.Is(err, domain.ErrNotFound):
-		s.showLookup(w, r, http.StatusOK, i18n.LookupMismatch, token)
-	case err != nil:
-		s.fail(w, r, err)
-	default:
-		s.showStatus(w, r, p.ID, endsAt)
+		return
 	}
+	if errors.Is(err, domain.ErrNotFound) {
+		s.showLookup(w, r, http.StatusOK, i18n.LookupMismatch, token)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.showStatus(w, r, p.ID, endsAt)
 }
 
 // match returns the purchase the token names when it belongs to email, and when

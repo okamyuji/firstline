@@ -770,6 +770,19 @@ func TestLookup(t *testing.T) {
 	wantBody(t, edge, tr.T("ja", i18n.LookupMismatch))
 }
 
+func TestLookupReportsADatabaseErrorAndGivesNoCookie(t *testing.T) {
+	e := newEnv(t, 10)
+	id, _ := e.held("a@example.com")
+	if err := e.s.Read.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.lookup("a@example.com", e.link(id), "")
+	wantCode(t, rec, http.StatusInternalServerError)
+	if cs := rec.Result().Cookies(); len(cs) != 0 {
+		t.Errorf("cookies = %v, want none", cs)
+	}
+}
+
 func TestHoldRateLimitPerIP(t *testing.T) {
 	e := newEnv(t, 10)
 	attempt := func(ip string) int {
