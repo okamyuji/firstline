@@ -41,7 +41,9 @@ count() {
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.context GIT_CONFIG_VALUE_0=0
 
 # gremlins exits 0 even when mutants survive, so read the summary.
-out=$(gremlins unleash --timeout-coefficient 20 "$@")
+# The version is fixed here because newer ones print mutants in a form the
+# functions above do not read, and count uncovered lines differently.
+out=$(go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --timeout-coefficient 20 "$@")
 echo "$out"
 lived=$(count Lived)
 killed=$(count Killed)
