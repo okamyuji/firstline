@@ -10,7 +10,7 @@ email=${FIRSTLINE_ACME_EMAIL:?FIRSTLINE_ACME_EMAIL is not set}
 # after 1,152 in a row, so certbot runs only once the A record names this host.
 token=$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$imds_url/latest/api/token")
 ip=$(curl -fsS -H "X-aws-ec2-metadata-token: $token" "$imds_url/latest/meta-data/public-ipv4")
-if ! getent ahostsv4 "$domain" | awk '{ print $1 }' | grep -qxF "$ip"; then
+if ! getent ahostsv4 "$domain" | awk '{ print $1 }' | grep -xF "$ip" >/dev/null; then
 	echo "firstline-cert-init: $domain does not resolve to $ip yet; retrying later"
 	exit 0
 fi

@@ -88,5 +88,6 @@ const (
 	ErrTooManyAttempts    = "error.too_many_attempts"
 	ErrNoSession          = "error.no_session"
 	ErrTooManyHolds       = "error.too_many_holds"
+	ErrTooManyLookups     = "error.too_many_lookups"
 	ErrInternal           = "error.internal"
 )

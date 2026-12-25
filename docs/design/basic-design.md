@@ -353,6 +353,16 @@ TLA+の仕様は`spec/Purchase.tla`、TLCの設定は`spec/Purchase.cfg`です�
 
 購入者はアカウントを作りません。購入を照会するときは、購入ごとの署名付きトークンを使います。
 
+購入の応答はCookie用のトークンを渡し、購入状況の画面はこのCookieだけを読みます（ADR-0007）。Cookieがないか無効なら照会の画面へ移すので、購入状況のURLだけを知っていても購入は見られません。メールのリンクは照会の画面を開き、メールアドレスがトークンの購入と一致したときにCookieを渡します。Cookie用のトークンは別の鍵で署名するので、リンクのトークンをCookieに入れても購入は見られません。
+
+| 項目 | 値 |
+|---|---|
+| Cookie名 | `__Secure-firstline_purchase` |
+| Cookieの属性 | `Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/purchases/{id}` |
+| 期限 | トークンの期限と同じ |
+
+照会の失敗は購入ごとに15分で5回、IPアドレスごとに15分で20回までです。超えたらその後の15分は429を返します。署名が正しくないトークンの失敗はIPアドレスだけで数え、無関係な購入の照会を止めません。
+
 | 項目 | 値 |
 |---|---|
 | 署名方式 | HMAC-SHA256 |
@@ -360,6 +370,7 @@ TLA+の仕様は`spec/Purchase.tla`、TLCの設定は`spec/Purchase.cfg`です�
 | 形式 | `base64url(購入ID.有効期限).base64url(署名)` |
 | 有効期限 | イベント終了の30日後 |
 | 鍵 | 環境変数`FIRSTLINE_TOKEN_KEY`の32バイト以上の値。起動時に長さを確かめ、足りなければ起動しない |
+| Cookie用の鍵 | `FIRSTLINE_TOKEN_KEY`を鍵にして文字列`cookie`をHMAC-SHA256で計算した値 |
 | 比較 | `hmac.Equal` |
 
 保留の作成はIPアドレスごとに1分で10回までにします。上限は`FIRSTLINE_HOLD_RATE_PER_MIN`で変えられ、0にすると制限を外します。0を使うのは負荷試験のときだけです。IPアドレスは`Request.RemoteAddr`から取ります。firstlineは前段のプロキシを置かずに直接受けるので、転送用の見出しは読みません。
@@ -375,7 +386,7 @@ TLA+の仕様は`spec/Purchase.tla`、TLCの設定は`spec/Purchase.cfg`です�
 | htmxの設定 | 各画面の`<head>`に`<meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "selfRequestsOnly": true, "historyRestoreAsHxRequest": false}'>`を置く。htmxがinlineのstyleを足さず、evalを使う機能も止まるので、CSPを`'self'`だけにできる。処理中の印を出すときは、`.htmx-indicator`のCSSを`internal/web/static/`に置く |
 | 部分の応答 | htmxの要求（`HX-Request`の見出しがある要求）には、画面全体でなく更新する部分のHTMLだけを返す。同じURLで全体と部分を返し分けるので、`Vary`に`HX-Request`を入れる |
 | キャッシュ | 照会トークンを含む画面とその部分の応答には`Cache-Control: no-store`を付ける |
-| リファラー | `Referrer-Policy: no-referrer`を全応答に付ける。購入状況と照会のURLのクエリに照会トークンが入るため |
+| リファラー | `Referrer-Policy: no-referrer`を全応答に付ける。メールのリンクが開く照会のURLのクエリに照会トークンが入るため |
 | 取り直しの停止 | 購入状況の部分の応答は、状態が`held`の間は200、`held`でなくなったら286で返す。htmxは286を受け取ると取り直しを止める |
 
 [htmxの文書](https://github.com/bigskysoftware/htmx/blob/v2.0.8/www/content/docs.md)によれば、`allowEval`を`false`にすると`hx-on:`の属性とイベントのフィルタが使えなくなります。firstlineの画面はこれらを使いません。
@@ -385,8 +396,8 @@ TLA+の仕様は`spec/Purchase.tla`、TLCの設定は`spec/Purchase.cfg`です�
 | 一覧 | `GET /` | 販売中と販売前のイベント、開催日時、残数 | 詳細 |
 | 詳細 | `GET /events/{id}` | 題名、開催日時、価格、残数、購入の入力欄（メールアドレス、枚数1〜4） | 購入 |
 | 購入 | `POST /events/{id}/purchases` | なし。保留を作って決済を始める | 購入状況 |
-| 購入状況 | `GET /purchases/{id}?token=` | 状態、整理番号、枚数、期限。`held`の間は`checkout_url`があれば決済を続けるリンクと、決済の期限と、期限までに決済を終えないと席は確保されないことを出し、htmxの`hx-trigger="every 5s"`で状態の部分だけを取り直す | なし |
-| 照会 | `GET /lookup`、`POST /lookup` | メールアドレス、トークン | 購入状況 |
+| 購入状況 | `GET /purchases/{id}` | 状態、整理番号、枚数、期限。`held`の間は`checkout_url`があれば決済を続けるリンクと、決済の期限と、期限までに決済を終えないと席は確保されないことを出し、htmxの`hx-trigger="every 5s"`で状態の部分だけを取り直す | なし |
+| 照会 | `GET /lookup?token=`、`POST /lookup` | メールアドレス、トークン（クエリにあれば埋めておく） | 購入状況 |
 | 主催者ログイン | `GET /admin/login`、`POST /admin/login` | メールアドレス、パスワード | 主催者のイベント一覧 |
 | 主催者のイベント一覧 | `GET /admin/events` | 自分が作ったイベント、販売開始日時、残数 | 販売状況、イベント作成 |
 | イベント作成 | `GET /admin/events/new`、`POST /admin/events` | 日本語と英語の題名、開催日時、定員、価格、販売開始日時 | 販売状況 |

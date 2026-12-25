@@ -33,7 +33,8 @@ type Service struct {
 	Errors    port.ErrorReporter
 	Clock     Clock
 	NewID     func() string
-	Throttle  *auth.Throttle
+	Throttle  *auth.Throttle // logins, by email
+	Lookups   *auth.Throttle // purchase lookups, by purchase ID
 	Limiter   *auth.Limiter
 
 	hashPassword   func(pw string) (string, error)
@@ -52,7 +53,7 @@ func New(d Deps) *Service {
 	}
 	s := &Service{
 		Store: d.Store, Writer: d.Writer, Inventory: d.Inventory, Payment: d.Payment, Errors: d.Errors,
-		Clock: d.Clock, NewID: d.NewID, Throttle: auth.NewThrottle(), Limiter: auth.NewLimiter(),
+		Clock: d.Clock, NewID: d.NewID, Throttle: auth.NewThrottle(), Lookups: auth.NewThrottle(), Limiter: auth.NewLimiter(),
 		hashPassword: auth.HashPassword, verifyPassword: auth.VerifyPassword, mailFailures: map[int64]int{},
 	}
 	// Built on first use with the hash function in effect then, so a login for

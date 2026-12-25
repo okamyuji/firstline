@@ -85,22 +85,25 @@ func TestServeWiresTheHoldRateLimit(t *testing.T) {
 
 func TestServeWiresTheTokenKeyAndSyncMetrics(t *testing.T) {
 	wr, id := onSale(t, nil)
-	loc, err := url.Parse(buy(wr, id, "a@example.com").Header().Get("Location"))
-	if err != nil {
-		t.Fatal(err)
+	rec := buy(wr, id, "a@example.com")
+	page, cookies := rec.Header().Get("Location"), rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies = %v; want the purchase cookie", cookies)
 	}
-	purchase := strings.TrimPrefix(loc.Path, "/purchases/")
+	purchase := strings.TrimPrefix(page, "/purchases/")
 	status := func(tok string) int {
+		r := httptest.NewRequest(http.MethodGet, page, nil)
+		r.AddCookie(&http.Cookie{Name: cookies[0].Name, Value: tok})
 		rec := httptest.NewRecorder()
-		wr.https.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, loc.Path+"?token="+url.QueryEscape(tok), nil))
+		wr.https.Handler.ServeHTTP(rec, r)
 		return rec.Code
 	}
-	if got := status(loc.Query().Get("token")); got != http.StatusOK {
+	if got := status(cookies[0].Value); got != http.StatusOK {
 		t.Fatalf("status with the issued token = %d", got)
 	}
-	forged := auth.Tokens{}.Issue(purchase, time.Now().Add(time.Hour))
-	if got := status(forged); got != http.StatusNotFound {
-		t.Errorf("status with a token signed by an empty key = %d; want 404", got)
+	forged := auth.Tokens{}.Cookie().Issue(purchase, time.Now().Add(time.Hour))
+	if got := status(forged); got != http.StatusSeeOther {
+		t.Errorf("status with a token signed by an empty key = %d; want 303 to the lookup page", got)
 	}
 	if got := wr.snapshot().SyncItemsPerSecMax5m; got < 1 {
 		t.Errorf("sync_items_per_sec_max_5m = %d after a hold; want at least 1", got)

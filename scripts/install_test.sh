@@ -185,7 +185,7 @@ grep -qxF "systemctl enable --now certbot.timer logrotate.timer" "$tmp/log" || f
 grep -qxF "amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:$host/etc/firstline/cloudwatch-agent.json -s" "$tmp/log" || fail "the agent was not started with the config"
 grep -qxF "systemctl enable --now firstline-cert-init.timer" "$tmp/log" || fail "the certificate timer is not enabled"
 ! grep -qE '^systemctl (restart|start|enable --now) firstline$' "$tmp/log" || fail "firstline started without a certificate"
-grep -n '^systemctl' "$tmp/log" | grep -q 'restart litestream' || fail "litestream not started"
+grep -n '^systemctl' "$tmp/log" | grep 'restart litestream' >/dev/null || fail "litestream not started"
 
 # A second run gives the same files, and keeps a value the operator changed by hand.
 sed -i.bak 's/^FIRSTLINE_HOLD_RATE_PER_MIN=.*/FIRSTLINE_HOLD_RATE_PER_MIN=20/' "$host/etc/firstline/env"

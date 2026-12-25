@@ -21,8 +21,9 @@ func runMigrate(t *testing.T, lock string, args ...string) (int, string) {
 
 func TestMigrateDataCopiesSQLiteToSQLite(t *testing.T) {
 	dir := t.TempDir()
+	t.Chdir(dir) // a socket path under macOS's TempDir is too long to dial, so it is relative
 	src, dst, lock := filepath.Join(dir, "src.db"), filepath.Join(dir, "dst.db"), filepath.Join(dir, "l")
-	over := map[string]string{"FIRSTLINE_DB_PATH": src, "FIRSTLINE_LOCK_PATH": lock, "FIRSTLINE_ADMIN_SOCK": filepath.Join(dir, "none.sock")}
+	over := map[string]string{"FIRSTLINE_DB_PATH": src, "FIRSTLINE_LOCK_PATH": lock, "FIRSTLINE_ADMIN_SOCK": "none.sock"}
 	if code, stderr := runCreate(t, over, "long enough pw\n"); code != 0 {
 		t.Fatalf("seed organizer: exit %d (%s)", code, stderr)
 	}

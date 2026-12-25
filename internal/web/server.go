@@ -138,7 +138,7 @@ func headers(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		// Every listener that serves pages is TLS-only, so browsers may refuse plain HTTP for two years.
 		h.Set("Strict-Transport-Security", "max-age=63072000")
-		// Status and lookup URLs carry the purchase token in the query.
+		// The lookup URL in a mail carries the purchase token in the query.
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Language", lang(r))
 		h.Set("Vary", "Accept-Language, HX-Request")
@@ -255,6 +255,7 @@ func cleanText(s string) bool { return utf8.ValidString(s) && !strings.ContainsR
 
 type view struct {
 	Lang, Title, Error string
+	Token              string
 	Events             []eventView
 	Event              eventView
 	Purchase           purchaseView

@@ -82,5 +82,6 @@ var jaStrings = map[string]string{
 	ErrTooManyAttempts:    "ログインの失敗が続いたため受け付けを止めています。15分後にやり直してください。",
 	ErrNoSession:          "ログインし直してください。",
 	ErrTooManyHolds:       "購入の申し込みが多すぎます。1分ほど待ってからやり直してください。",
+	ErrTooManyLookups:     "照会の失敗が続いたため受け付けを止めています。15分後にやり直してください。",
 	ErrInternal:           "エラーが起きました。しばらくしてからやり直してください。",
 }

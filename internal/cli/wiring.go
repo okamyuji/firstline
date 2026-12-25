@@ -102,7 +102,11 @@ func (wr *wiring) lifecycle() *lifecycle {
 		},
 		purge:     func(ctx context.Context) { wr.svc.PurgeSessions(ctx) },
 		purgeLogs: func(ctx context.Context) { wr.svc.PurgeAccessLogs(ctx) },
-		sweep:     func(context.Context) { wr.svc.Throttle.Sweep(time.Now()) },
+		sweep: func(context.Context) {
+			now := time.Now()
+			wr.svc.Throttle.Sweep(now)
+			wr.svc.Lookups.Sweep(now)
+		},
 		sample: func(context.Context) {
 			s := wr.w.Stats()
 			wr.rec.SampleQueue(time.Now(), s.QueueLen, s.QueueCap)

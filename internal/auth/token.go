@@ -25,6 +25,15 @@ type Tokens struct{ Key []byte }
 // itself, so each valid token has exactly one accepted spelling.
 var enc = base64.RawURLEncoding.Strict()
 
+// Cookie derives the signer of the cookie that opens a purchase, so the token of
+// a mailed link cannot be used as one. It keeps an empty key empty, which Verify rejects.
+func (t Tokens) Cookie() Tokens {
+	if len(t.Key) == 0 {
+		return t
+	}
+	return Tokens{Key: t.sign("cookie")}
+}
+
 func (t Tokens) sign(payload string) []byte {
 	m := hmac.New(sha256.New, t.Key)
 	m.Write([]byte(payload))

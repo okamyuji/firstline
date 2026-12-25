@@ -84,7 +84,7 @@ func (m *mailEnv) sentAt(purchaseID, kind string) sql.NullInt64 {
 }
 
 func lookupURL(id string) string {
-	return baseURL + "/purchases/" + id + "?token=" + tokens.Issue(id, tokenExp)
+	return baseURL + "/lookup?token=" + tokens.Issue(id, tokenExp)
 }
 
 func checkoutPayment(e *env) port.Payment {
@@ -125,8 +125,8 @@ func TestSendMailLookupTokenVerifiesUntilEventEndPlus30Days(t *testing.T) {
 	id := m.holdAs("a@x", "en", 1)
 	m.mustSend(1)
 	body := m.mailer.Sent()[0].Body
-	_, tok, ok := strings.Cut(body, "/purchases/"+id+"?token=")
-	if !ok || !strings.Contains(body, baseURL+"/purchases/") {
+	_, tok, ok := strings.Cut(body, "/lookup?token=")
+	if !ok || !strings.Contains(body, baseURL+"/lookup?token=") {
 		t.Fatalf("no lookup URL under %s in %q", baseURL, body)
 	}
 	tok, _, _ = strings.Cut(tok, "\n")

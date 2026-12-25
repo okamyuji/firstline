@@ -41,7 +41,7 @@ want_line "$deploy/litestream.yml" '      bucket: ${LITESTREAM_BUCKET}'
 # shellcheck disable=SC2016 # the dollar sign and the backquotes are literal text
 grep -qF '`LITESTREAM_BUCKET`' "$design" || fail "the design does not name LITESTREAM_BUCKET"
 # Litestream prunes its own files, so retention must stay on; S3 versioning keeps the old versions.
-! grep -A2 '^retention:' "$deploy/litestream.yml" | grep -qE '^ +enabled: *false' ||
+! grep -A2 '^retention:' "$deploy/litestream.yml" | grep -E '^ +enabled: *false' >/dev/null ||
 	fail "litestream.yml must keep retention enabled"
 # The role and bucket rows are the spec deploy/terraform is tested against; any edit to them,
 # such as another managed policy or versioning turned off, must be deliberate here too.
