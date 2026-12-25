@@ -205,7 +205,11 @@ func (e *env) status(id, tok string, header ...string) *httptest.ResponseRecorde
 func (e *env) link(id string) string { return e.tok.Issue(id, endsAt.Add(app.TokenLifetime)) }
 
 func (e *env) lookup(email, tok, remote string) *httptest.ResponseRecorder {
-	return e.do(req{method: "POST", target: "/lookup", remote: remote, form: url.Values{"email": {email}, "token": {tok}}})
+	rec := e.do(req{method: "POST", target: "/lookup", remote: remote, form: url.Values{"email": {email}, "token": {tok}}})
+	if n := strings.Count(rec.Body.String(), "<html"); n > 1 {
+		e.t.Errorf("lookup wrote %d pages, want at most 1", n)
+	}
+	return rec
 }
 
 func wantCode(t *testing.T, rec *httptest.ResponseRecorder, code int) {
@@ -778,8 +782,9 @@ func TestLookupReportsADatabaseErrorAndGivesNoCookie(t *testing.T) {
 	}
 	rec := e.lookup("a@example.com", e.link(id), "")
 	wantCode(t, rec, http.StatusInternalServerError)
-	if cs := rec.Result().Cookies(); len(cs) != 0 {
-		t.Errorf("cookies = %v, want none", cs)
+	// Result().Cookies() would miss a cookie set after the error page was written.
+	if cs := rec.Header().Values("Set-Cookie"); len(cs) != 0 {
+		t.Errorf("Set-Cookie = %v, want none", cs)
 	}
 }
 
