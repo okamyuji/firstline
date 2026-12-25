@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -189,5 +190,90 @@ func TestThrottleRefusedBeginAddsNoKey(t *testing.T) {
 	}
 	if _, ok := th.subject["new@example.com"]; ok || len(th.subject) != 20 {
 		t.Errorf("a refused Begin added an email key: %d keys", len(th.subject))
+	}
+}
+
+func TestThrottleRecordsEachFailureOnce(t *testing.T) {
+	var got []string
+	th := NewThrottle()
+	th.Record = func(subject, ip string, at time.Time) {
+		got = append(got, fmt.Sprint(subject, " ", ip, " ", at.UnixMilli()))
+	}
+	at := time.UnixMilli(1000)
+	ok, _ := th.Begin("A@example.com", "192.0.2.1", at)
+	ok.Succeed()
+	bad, _ := th.Begin("A@example.com", "192.0.2.1", at)
+	bad.Fail(at.Add(time.Second))
+	if want := []string{"a@example.com 192.0.2.1 2000"}; !slices.Equal(got, want) {
+		t.Errorf("recorded %q, want %q", got, want)
+	}
+}
+
+// The lock outlives the failures that led to it, so a restart must read further
+// back than the window to know the limit was reached.
+func TestThrottleRestoreRebuildsALockWhoseFirstFailuresLeftTheWindow(t *testing.T) {
+	start := time.UnixMilli(1_800_000_000_000)
+	var fails []time.Time
+	for _, m := range []time.Duration{0, 11, 12, 13, 14} {
+		fails = append(fails, start.Add(m*time.Minute))
+	}
+	unlocked := start.Add(14*time.Minute + throttleWindow)
+	restored := func(from time.Time) *Throttle {
+		th := NewThrottle()
+		for _, at := range fails {
+			if at.After(from.Add(-ThrottleKeep)) {
+				th.Restore("a@example.com", "192.0.2.1", at)
+			}
+		}
+		return th
+	}
+	last := unlocked.Add(-time.Millisecond)
+	if _, ok := restored(last).Begin("a@example.com", "192.0.2.9", last); ok {
+		t.Error("a restart lifted the lock 1ms early")
+	}
+	if _, ok := restored(last).Begin("b@example.com", "192.0.2.1", last); !ok {
+		t.Error("5 failures locked the IP, whose limit is 20")
+	}
+	if _, ok := restored(unlocked).Begin("a@example.com", "192.0.2.9", unlocked); !ok {
+		t.Error("the restored lock outlived its window")
+	}
+}
+
+func TestThrottleRestoreDoesNotRecordAgain(t *testing.T) {
+	th := NewThrottle()
+	th.Record = func(string, string, time.Time) { t.Error("Restore recorded the failure a second time") }
+	th.Restore("a@example.com", "192.0.2.1", time.UnixMilli(1000))
+}
+
+func TestLenCountsSubjectsAndIPs(t *testing.T) {
+	th := NewThrottle()
+	th.Restore("a@example.com", "10.0.0.1", time.UnixMilli(0))
+	th.Restore("a@example.com", "10.0.0.2", time.UnixMilli(0))
+	if got := th.Len(); got != 3 {
+		t.Errorf("Len = %d; want 1 subject and 2 IPs", got)
+	}
+}
+
+// The DB keeps milliseconds, so a finer live clock could hold a lock that a restart loses.
+func TestThrottleCountsWithThePrecisionItRecords(t *testing.T) {
+	live, restored := NewThrottle(), NewThrottle()
+	live.Record = func(subject, ip string, at time.Time) {
+		restored.Restore(subject, ip, time.UnixMilli(at.UnixMilli()))
+	}
+	start := time.UnixMilli(1_800_000_000_000)
+	for _, d := range []time.Duration{
+		900 * time.Microsecond, 11 * time.Minute, 12 * time.Minute, 13 * time.Minute, 15*time.Minute + 100*time.Microsecond,
+	} {
+		a, ok := live.Begin("p1", "10.0.0.1", start.Add(d))
+		if !ok {
+			t.Fatalf("locked at %v", d)
+		}
+		a.Fail(start.Add(d))
+	}
+	at := start.Add(16 * time.Minute)
+	_, before := live.Begin("p1", "10.0.0.2", at)
+	_, after := restored.Begin("p1", "10.0.0.2", at)
+	if before != after {
+		t.Errorf("admitted before a restart = %v, after it = %v; want the same", before, after)
 	}
 }

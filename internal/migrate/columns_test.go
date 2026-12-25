@@ -177,7 +177,8 @@ func TestRunKeepsEveryColumnBetweenDialects(t *testing.T) {
 
 func TestTablesListsEveryTableOfEverySchema(t *testing.T) {
 	create := regexp.MustCompile(`(?m)^CREATE TABLE IF NOT EXISTS (\w+)`)
-	want := slices.Sorted(slices.Values(migrate.Tables))
+	// auth_failures holds the last 30 minutes only, so a migration leaves it behind.
+	want := slices.Sorted(slices.Values(append([]string{"auth_failures"}, migrate.Tables...)))
 	for _, d := range []string{"sqlite", "postgres", "mysql"} {
 		b, err := os.ReadFile("../store/" + d + "/sql/schema.sql")
 		if err != nil {

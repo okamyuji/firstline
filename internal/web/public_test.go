@@ -877,3 +877,28 @@ func TestAccessLogRecordsTheErrorStatus(t *testing.T) {
 		t.Errorf("row = %s %d", path, status)
 	}
 }
+
+func TestLimitsCountAnIPv6LineAsOneAddress(t *testing.T) {
+	cases := []struct {
+		name, first, second string
+		code                int
+	}{
+		{"same /64", "[2001:db8:1:2::1]:1", "[2001:db8:1:2:ffff::9]:1", http.StatusTooManyRequests},
+		{"next /64", "[2001:db8:1:2::1]:1", "[2001:db8:1:3::1]:1", http.StatusSeeOther},
+		{"zone", "[fe80::1%en0]:1", "[fe80::2%en1]:1", http.StatusTooManyRequests},
+		{"same IPv4 written as IPv6", "192.0.2.1:1", "[::ffff:192.0.2.1]:1", http.StatusTooManyRequests},
+		{"other IPv4 written as IPv6", "[::ffff:192.0.2.1]:1", "[::ffff:192.0.2.2]:1", http.StatusSeeOther},
+		{"other IPv4", "192.0.2.1:1", "192.0.2.2:1", http.StatusSeeOther},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, 1)
+			buy := func(email, remote string) *httptest.ResponseRecorder {
+				return e.do(req{method: "POST", target: "/events/e1/purchases", remote: remote,
+					form: url.Values{"email": {email}, "quantity": {"1"}}})
+			}
+			wantCode(t, buy("a@example.com", c.first), http.StatusSeeOther)
+			wantCode(t, buy("b@example.com", c.second), c.code)
+		})
+	}
+}

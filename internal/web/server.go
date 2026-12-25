@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -223,13 +224,22 @@ func recent(ts []time.Time, now time.Time) []time.Time {
 }
 
 // clientIP uses RemoteAddr only: firstline takes connections directly, so
-// forwarding headers come from the client and are not trusted.
+// forwarding headers come from the client and are not trusted. An IPv6 address
+// becomes its /64, the block one line gets, or one client could take a fresh
+// address for every request.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	return host
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	if ip = ip.Unmap(); ip.Is4() {
+		return ip.String()
+	}
+	return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
 }
 
 // parseForm caps the body and rejects invalid UTF-8 and NUL so neither reaches the DB.

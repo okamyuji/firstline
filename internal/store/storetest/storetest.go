@@ -30,6 +30,7 @@ var Names = slices.Concat([]string{
 	"inventory_counts",
 	"insert_session", "get_session", "touch_session", "delete_session", "delete_expired_sessions", "delete_old_access_logs",
 	"insert_access_log",
+	"insert_auth_failure", "list_auth_failures", "delete_old_auth_failures",
 }, transferNames())
 
 func transferNames() []string {
@@ -65,6 +66,7 @@ func Run(t *testing.T, f Factory) {
 		{"inventory_counts", testInventory},
 		{"sessions", testSessions},
 		{"access log", testAccessLog},
+		{"auth failures", testAuthFailures},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -630,4 +632,25 @@ func testAccessLog(t *testing.T, e *env) {
 	e.exec("insert_access_log", "GET", "/old", 200, int64(1), int64(89))
 	eq(t, "delete old access logs", e.exec("delete_old_access_logs", int64(90)), 1)
 	eq(t, "keep the cutoff row", e.exec("delete_old_access_logs", int64(90)), 0)
+}
+
+func testAuthFailures(t *testing.T, e *env) {
+	type row struct {
+		Subject  string `bun:"subject"`
+		IP       string `bun:"ip"`
+		FailedAt int64  `bun:"failed_at"`
+	}
+	e.exec("insert_auth_failure", "login", "b@example.com", "192.0.2.1", int64(92))
+	e.exec("insert_auth_failure", "login", "a@example.com", "2001:db8::/64", int64(91))
+	e.exec("insert_auth_failure", "login", "old@example.com", "192.0.2.1", int64(90))
+	e.exec("insert_auth_failure", "lookup", "", "192.0.2.1", int64(93))
+	var rows []row
+	e.sel(&rows, "list_auth_failures", "login", int64(90))
+	eqSlice(t, "logins after the cutoff, oldest first", rows,
+		[]row{{"a@example.com", "2001:db8::/64", 91}, {"b@example.com", "192.0.2.1", 92}})
+
+	eq(t, "delete up to the cutoff", e.exec("delete_old_auth_failures", int64(91)), 2)
+	rows = nil
+	e.sel(&rows, "list_auth_failures", "lookup", int64(0))
+	eqSlice(t, "other scope", rows, []row{{"", "192.0.2.1", 93}})
 }

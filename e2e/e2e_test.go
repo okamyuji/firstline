@@ -105,9 +105,19 @@ func TestPurchaseLookupAndRestart(t *testing.T) {
 	f.org.assertSales(t, f.eventID, map[string]string{"sold": "2", "remaining": "8"})
 	checkHealth(t, f.env["FIRSTLINE_ADMIN_ADDR"])
 
+	stranger := f.newClient(t)
+	for range 5 {
+		if got := stranger.failLogin(t); got != http.StatusOK {
+			t.Fatalf("failed login = %d", got)
+		}
+	}
+
 	f.srv.stop(t)
 
 	start(t, f.bin, f.env)
+	if got := stranger.failLogin(t); got != http.StatusTooManyRequests {
+		t.Errorf("6th failed login, after a restart = %d; want 429", got)
+	}
 	again := f.newClient(t)
 	again.login(t, f.password)
 	again.assertSales(t, f.eventID, map[string]string{"sold": "2", "remaining": "8"})
@@ -463,6 +473,17 @@ func (c *client) login(t *testing.T, password string) {
 	if u.Path != "/admin/events" {
 		t.Fatalf("login ended on %s; want /admin/events\n%s", u.Path, body)
 	}
+}
+
+// failLogin tries an email that has no account and returns the status.
+func (c *client) failLogin(t *testing.T) int {
+	t.Helper()
+	resp, err := c.http.PostForm(c.base+"/admin/login", url.Values{"email": {"nobody@example.com"}, "password": {"wrong password"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 // createEvent returns the new event's ID from the sales page it redirects to.
